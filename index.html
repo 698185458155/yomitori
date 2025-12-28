@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Smart Inventory Scan</title>
+    <script src="https://unpkg.com/@ericblade/quagga2/dist/quagga.min.js"></script>
+    <style>
+        body { font-family: sans-serif; margin: 0; background: #f4f4f4; padding-bottom: 100px; }
+        h1 { text-align: center; font-size: 20px; padding: 20px; background: white; margin: 0; }
+        
+        /* カメラ表示エリア */
+        #scanner-container {
+            width: 100%;
+            height: 250px;
+            background: #000;
+            overflow: hidden;
+            position: relative;
+            display: none; /* 最初は隠しておく */
+        }
+        #scanner-container video { width: 100%; height: 100%; object-fit: cover; }
+        .scan-line {
+            position: absolute; top: 50%; left: 0; width: 100%; height: 2px;
+            background: red; box-shadow: 0 0 8px red; transform: translateY(-50%);
+        }
+
+        .input-area { background: white; margin: 15px; padding: 15px; border-radius: 12px; }
+        button { 
+            width: 100%; padding: 12px; border: none; border-radius: 8px; 
+            font-weight: bold; font-size: 16px; margin-top: 10px;
+        }
+        .scan-btn { background: #34c759; color: white; }
+        .add-btn { background: #007aff; color: white; }
+        input { width: 100%; padding: 10px; box-sizing: border-box; margin-top: 10px; border: 1px solid #ccc; border-radius: 5px; }
+        
+        #result-list { margin: 15px; }
+        .item-card { background: white; padding: 15px; margin-bottom: 10px; border-radius: 10px; display: flex; justify-content: space-between; }
+    </style>
+</head>
+<body>
+
+    <h1>Smart Inventory</h1>
+
+    <div id="scanner-container">
+        <div class="scan-line"></div>
+    </div>
+
+    <div class="input-area">
+        <button class="scan-btn" onclick="startScanner()">📷 バーコードをスキャン</button>
+        <input type="text" id="itemName" placeholder="商品名（スキャンするとここに入ります）">
+        <input type="number" id="itemQty" value="1" placeholder="個数">
+        <button class="add-btn" onclick="addItem()">リストに追加</button>
+    </div>
+
+    <div id="result-list"></div>
+
+    <script>
+        // カメラ起動
+        function startScanner() {
+            document.getElementById('scanner-container').style.display = 'block';
+            Quagga.init({
+                inputStream: { name: "Live", type: "LiveStream", target: document.querySelector('#scanner-container') },
+                decoder: { readers: ["ean_reader"] } // 一般的なバーコード用
+            }, function(err) {
+                if (err) { alert("カメラが起動できませんでした"); return; }
+                Quagga.start();
+            });
+        }
+
+        // バーコードを検知した時の処理
+        Quagga.onDetected(function(data) {
+            const code = data.codeResult.code;
+            Quagga.stop();
+            document.getElementById('scanner-container').style.display = 'none';
+            searchProduct(code);
+        });
+
+        // 商品検索（Yahoo!ショッピングAPIを使用する例）
+        async function searchProduct(code) {
+            document.getElementById('itemName').value = "検索中...";
+            
+            // 本来はここにAPIキーが必要ですが、テスト用に一部公開されている方法で試みます
+            // ※APIの制限により名前が出ない場合は、バーコード数字が表示されます
+            try {
+                const response = await fetch(`https://shopping.yahooapis.jp/ShoppingWebService/V3/itemSearch?appid=dj00aiZpPVhSOW96S000bm9uRyZzPWNvbnN1bWVyc2VjcmV0Jng9N2M-&jan_code=${code}`);
+                const data = await response.json();
+                if (data.hits && data.hits.length > 0) {
+                    document.getElementById('itemName').value = data.hits[0].name;
+                } else {
+                    document.getElementById('itemName').value = "不明な商品 (" + code + ")";
+                }
+            } catch (e) {
+                document.getElementById('itemName').value = "検索エラー (" + code + ")";
+            }
+        }
+
+        let inventory = JSON.parse(localStorage.getItem('scanData')) || [];
+        function addItem() {
+            const name = document.getElementById('itemName').value;
+            if(!name) return;
+            inventory.push({ name: name, qty: document.getElementById('itemQty').value });
+            localStorage.setItem('scanData', JSON.stringify(inventory));
+            render();
+        }
+
+        function render() {
+            const list = document.getElementById('result-list');
+            list.innerHTML = inventory.map(item => `
+                <div class="item-card">
+                    <span>${item.name}</span>
+                    <span>${item.qty}個</span>
+                </div>
+            `).join('');
+        }
+        render();
+    </script>
+</body>
+</html>
